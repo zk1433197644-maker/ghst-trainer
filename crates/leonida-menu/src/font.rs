@@ -3,6 +3,8 @@
 //! shipped), or the built-in 5x7 dot font, which needs nothing and is what
 //! tests and other platforms get.
 
+use std::collections::HashMap;
+
 /// The faces the menu uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
@@ -27,21 +29,36 @@ pub struct Glyph {
     pub alpha: Vec<u8>,
 }
 
-/// A face at one size: the printable ASCII characters.
+/// A face at one size: the printable ASCII characters plus optional extra
+/// glyphs (such as CJK characters rasterised on demand).
 #[derive(Clone, Debug, Default)]
 pub struct Atlas {
     /// Characters 32 to 126.
     pub glyphs: Vec<Glyph>,
+    /// Extra glyphs outside ASCII 32..=126 (e.g. Chinese characters).
+    pub extra: HashMap<char, Glyph>,
     /// Above and below the baseline, in pixels.
     pub ascent: i32,
     pub descent: i32,
 }
 
 impl Atlas {
-    /// The glyph of `c`; `?` for one it does not have.
+    /// The glyph of `c`; checks `extra` for non-ASCII, then `?` for one it does not have.
     pub fn glyph(&self, c: char) -> Option<&Glyph> {
-        let at = |c: u32| c.checked_sub(32).and_then(|i| self.glyphs.get(i as usize));
-        at(c as u32).or_else(|| at(u32::from(b'?')))
+        let fallback = || self.glyphs.get((b'?' - 32) as usize);
+        if (32..=126).contains(&(c as u32)) {
+            let i = (c as u32 - 32) as usize;
+            self.glyphs.get(i).or_else(fallback)
+        } else {
+            self.extra.get(&c).or_else(fallback)
+        }
+    }
+
+    /// Insert or replace a glyph outside ASCII 32..=126.
+    pub fn insert_extra(&mut self, c: char, glyph: Glyph) {
+        if !(32..=126).contains(&(c as u32)) {
+            self.extra.insert(c, glyph);
+        }
     }
 
     /// How wide `text` is.
@@ -120,6 +137,7 @@ impl FontSource for Dots {
             .collect();
         Atlas {
             glyphs,
+            extra: HashMap::new(),
             ascent: 8 * dot as i32,
             descent: 2 * dot as i32,
         }

@@ -43,14 +43,88 @@ impl Fonts {
         // Below s = 0.73 the body (and the other faces) stop shrinking, so type stays at least 16 px.
         let font_s = scale.max(0.73);
         let px = |base: f32| (base * font_s).round().max(6.0) as u32;
+        let mut display = source.atlas(Face::Display, px(T.title_px));
+        let mut body = source.atlas(Face::Body, px(T.body_px));
+        let mut help = source.atlas(Face::Body, px(T.help_px));
+        let mut bold = source.atlas(Face::Bold, px(T.caption_px));
+
+        #[cfg(windows)]
+        {
+            let chars = collect_extra_chars();
+            if !chars.is_empty() {
+                use windows_sys::Win32::Graphics::Gdi::{FW_BOLD, FW_NORMAL};
+                body.extra = crate::gdi::rasterize_extra(
+                    "Microsoft YaHei",
+                    FW_NORMAL as i32,
+                    px(T.body_px),
+                    &chars,
+                );
+                help.extra = crate::gdi::rasterize_extra(
+                    "Microsoft YaHei",
+                    FW_NORMAL as i32,
+                    px(T.help_px),
+                    &chars,
+                );
+                bold.extra = crate::gdi::rasterize_extra(
+                    "Microsoft YaHei",
+                    FW_BOLD as i32,
+                    px(T.caption_px),
+                    &chars,
+                );
+                display.extra = crate::gdi::rasterize_extra(
+                    "Microsoft YaHei",
+                    FW_BOLD as i32,
+                    px(T.title_px),
+                    &chars,
+                );
+            }
+        }
+
         Fonts {
-            display: source.atlas(Face::Display, px(T.title_px)),
-            body: source.atlas(Face::Body, px(T.body_px)),
-            help: source.atlas(Face::Body, px(T.help_px)),
-            bold: source.atlas(Face::Bold, px(T.caption_px)),
+            display,
+            body,
+            help,
+            bold,
             scale,
         }
     }
+}
+
+#[cfg(windows)]
+fn collect_extra_chars() -> Vec<char> {
+    use std::collections::BTreeSet;
+    let mut set = BTreeSet::new();
+    for p in crate::tree::pages() {
+        for ch in p.title.chars().filter(|c| !c.is_ascii()) {
+            set.insert(ch);
+        }
+        for item in &p.items {
+            for ch in item.label.chars().filter(|c| !c.is_ascii()) {
+                set.insert(ch);
+            }
+            for ch in item.help.chars().filter(|c| !c.is_ascii()) {
+                set.insert(ch);
+            }
+        }
+    }
+    for s in crate::tree::LEVEL_LABELS
+        .iter()
+        .chain(crate::tree::SIDE_LABELS.iter())
+        .chain(crate::tree::MOTION_LABELS.iter())
+        .chain(crate::tree::GRAVITY_LABELS.iter())
+        .chain(crate::tree::LIGHT_LABELS.iter())
+        .chain(crate::tree::SPAWN_MODES.iter())
+        .chain(crate::tree::GIVE_TO.iter())
+        .chain(crate::tree::ATTRIBUTE_LABELS.iter())
+    {
+        for ch in s.chars().filter(|c| !c.is_ascii()) {
+            set.insert(ch);
+        }
+    }
+    for ch in "，。：；！？（）【】“”‘’、—…·".chars() {
+        set.insert(ch);
+    }
+    set.into_iter().collect()
 }
 
 /// Animation clocks the painter and the overlay read. View equality does not include these.
@@ -1004,16 +1078,16 @@ fn draw_chrome(
 
 fn tab_icon(name: &str) -> &'static str {
     match name {
-        "Player" => "player",
-        "Character" => "character",
-        "Weapons" => "weapons",
-        "Vehicles" => "vehicles",
-        "Motorbikes" => "motorbikes",
-        "Boats" => "boats",
-        "Aircraft" => "aircraft",
-        "Teleport" => "teleport",
-        "World" => "world",
-        "Settings" => "settings",
+        "Player" | "玩家" => "player",
+        "Character" | "角色" => "character",
+        "Weapons" | "武器" => "weapons",
+        "Vehicles" | "载具" => "vehicles",
+        "Motorbikes" | "摩托" | "摩托车" => "motorbikes",
+        "Boats" | "船只" => "boats",
+        "Aircraft" | "飞行器" | "飞机" => "aircraft",
+        "Teleport" | "传送" => "teleport",
+        "World" | "世界" => "world",
+        "Settings" | "设置" => "settings",
         _ => "player",
     }
 }
@@ -1312,8 +1386,6 @@ fn draw_empty(
         T.ink_bot,
         2.0 * s,
     );
-    // x-shaped eyes: overdraw the default eyes by painting after, using a slightly larger ghost then...
-    // The ghost helper already draws eyes in ink-bot; fade mist body is enough.
     let q = view.search.as_ref().map(|s| s.query.as_str()).unwrap_or("");
     let noun = view.search.as_ref().map(|s| s.noun).unwrap_or("models");
     let noun = noun.trim_end_matches('s');
@@ -1442,7 +1514,6 @@ fn draw_row(
     let label = trunc(&fonts.body, &r.label, maxw);
     let tx = (ox + f(28.0)).round() as i32;
     let ty = (y + f(28.0)).round() as i32;
-    // Match chips behind the glyphs.
     if !r.match_ranges.is_empty() {
         let mut acc = 0i32;
         let chars: Vec<char> = r.label.chars().collect();
@@ -1499,13 +1570,11 @@ fn draw_row(
     );
 }
 
-/// Green: new and checked; orange: new or changed, test it in the game; red: broken; grey: pending.
 const STAR_NEW: Colour = [120, 220, 110, 255];
 const STAR_TEST: Colour = [255, 140, 50, 255];
 const STAR_BROKEN: Colour = [235, 70, 70, 255];
 const STAR_PENDING: Colour = [150, 150, 150, 255];
 
-/// The stars of `badge`, side by side from (`cx`, `cy`): green, orange, red, grey.
 fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
     use crate::model::Badge;
     let mut cx = cx;
@@ -1522,7 +1591,6 @@ fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
     }
 }
 
-/// A five-pointed star drawn from triangles (no glyph needed), centred at (`cx`, `cy`), `r` to its points.
 fn one_star(c: &mut Canvas, col: Colour, cx: f32, cy: f32, r: f32) {
     let at = |k: usize, rad: f32| {
         let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
@@ -1572,7 +1640,6 @@ fn draw_chip(
     let x = right - w;
     let cy = y + f(20.0);
     c.rrect_outline(x, cy - f(11.0), w, f(22.0), f(11.0), stroke(1.5), T.ecto);
-    // tick
     c.line(
         [x + f(8.0), cy],
         [x + f(11.0), cy + f(3.0)],
@@ -1619,7 +1686,6 @@ fn draw_right(
     match &r.right {
         Right::Nothing => {
             if selected_layer && is_highlight && enabled && !r.group_header {
-                // run triangle
                 c.tri(
                     [right - f(10.0), cy - f(7.0)],
                     [right, cy],
@@ -1650,7 +1716,6 @@ fn draw_right(
             } else if *on {
                 c.rrect_fill(x, y0, f(40.0), f(22.0), f(11.0), T.ecto);
                 c.circle_fill(x + f(40.0) - f(11.0), cy, f(7.5), T.on_ecto);
-                // tick inside knob
                 let kx = x + f(29.0);
                 c.line(
                     [kx - f(3.0), cy],
@@ -1784,7 +1849,6 @@ fn draw_right(
 fn info_icon(c: &mut Canvas, cx: f32, cy: f32, s: f32) {
     c.circle_outline(cx, cy, 10.0 * s, 1.6 * s, T.fog);
     c.rrect_fill(cx - 1.2 * s, cy - 3.5 * s, 2.4 * s, 8.0 * s, 1.0 * s, T.fog);
-    // The "i" is a bar; a dot above would need another circle. Place a short cap.
     c.circle_fill(cx, cy - 6.0 * s, 1.3 * s, T.fog);
 }
 
@@ -1809,7 +1873,6 @@ fn draw_scrollbar(
     let x = ox + pw - f(10.0);
     let y = rows_top + f(8.0);
     c.rrect_fill(x, y, f(4.0), track_h, f(2.0), fade(T.white, 0.14));
-    // Approximate total from more flags: we only know the visible slice. Thumb size min 24.
     let n_vis = view.rows.len().max(1);
     let extra = usize::from(view.more_above) * view.scroll + usize::from(view.more_below) * n_vis;
     let n = (n_vis + extra).max(n_vis);
@@ -2328,7 +2391,6 @@ impl Crc32 {
     }
 }
 
-
 /// The speedometer panel (v0.5.4): the preview box's look made small, at scale 1.
 pub const SPEEDO_W: f32 = 168.0;
 pub const SPEEDO_H: f32 = 108.0;
@@ -2480,17 +2542,14 @@ mod tests {
     #[test]
     fn selected_plate_is_ecto_not_purple() {
         let l = paint(&view(), &Fonts::new(&Dots, 1.0));
-        // Inside the selected plate, away from text.
         let (x, y) = (200, l.rows_top + l.row_height + 8);
         let dark = at(&l, 0, x, y);
         let plate = at(&l, 1, x, y);
         assert!(dark[3] > 100, "unselected backing {dark:?}");
-        // Selected plate is ecto-tinted: green/blue up, little red, alpha visible.
         assert!(
             plate[1] > plate[0] && plate[2] > 40 && plate[3] > 40,
             "selected plate {plate:?}"
         );
-        // No purple banner: a pixel in the header is cold (blue-black), not purple.
         let h = at(&l, 0, 10, 10);
         assert!(h[2] >= h[0] || h[3] < 40, "header {h:?}");
     }
@@ -2508,7 +2567,6 @@ mod tests {
         );
     }
 
-    /// v0.5.1: the box sits 12 px under the menu's canvas, 320 px tall inside its ring (`mockups/build_mockups.py`).
     #[test]
     fn the_preview_box_sits_under_the_menu_and_shows_its_picture_or_no_picture() {
         use crate::model::PreviewView;
@@ -2524,7 +2582,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ghst-box-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(picture::FOLDER).join("vehicles")).unwrap();
         let file = dir.join(picture::FOLDER).join("vehicles").join("banshee.png");
-        // A file named by GHST_BOX_PICTURE (8 bytes of width and height, then premultiplied RGBA) or solid red.
         let raw = std::env::var_os("GHST_BOX_PICTURE").and_then(|p| std::fs::read(p).ok());
         std::fs::write(&file, raw.as_deref().unwrap_or(b"red")).unwrap();
         fn decode(p: &std::path::Path) -> Option<Picture> {
@@ -2543,7 +2600,6 @@ mod tests {
         let rgb = l.over([0, 0, 0, 255]);
         let at = |x: u32, y: u32| &rgb[((y * l.width + x) * 4) as usize..][..3];
         assert_eq!(at(240, 700), [0, 0, 0], "the gap is clear");
-        // The well is 464 x 216 from (9, 706 + 52): its centre is the picture.
         let mid = at(241, 706 + 52 + 108);
         if std::env::var_os("GHST_BOX_PICTURE").is_none() {
             assert!(mid[0] > 200 && mid[1] < 40, "{mid:?}");
@@ -2551,7 +2607,6 @@ mod tests {
         if let Some(out) = std::env::var_os("GHST_BOX_PNG") {
             write_png(std::path::Path::new(&out), l.width, l.height, &rgb).unwrap();
         }
-        // A missing picture: the well is the dark "No picture" plate, not red.
         v.preview.as_mut().unwrap().key = "missing".into();
         let l = paint(&v, &Fonts::new(&Dots, 1.0));
         let rgb = l.over([0, 0, 0, 255]);
@@ -2569,7 +2624,6 @@ mod tests {
         let (w, h, px) = paint_speedo(&fonts, "88");
         assert_eq!((w, h), (SPEEDO_W as u32 + 2, SPEEDO_H as u32 + 2));
         assert_eq!(px.len(), (w * h * 4) as usize);
-        // The corner outside the rounded ring is clear; the middle of the body is inked.
         assert_eq!(px[3], 0);
         let mid = ((h / 2 * w + 8) * 4) as usize;
         assert!(px[mid + 3] > 100, "{:?}", &px[mid..mid + 4]);
