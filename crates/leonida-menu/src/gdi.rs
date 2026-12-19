@@ -53,8 +53,9 @@ impl FontSource for Gdi {
 
 /// Rasterise a single codepoint `c` into a coverage `Glyph` on `dc`.
 unsafe fn rasterize_glyph(dc: HDC, c: u32, identity: &MAT2) -> Glyph {
-    let mut gm: GLYPHMETRICS = std::mem::zeroed();
-    let size = GetGlyphOutlineW(
+    let mut gm: GLYPHMETRICS = unsafe { std::mem::zeroed() };
+   let size = unsafe {
+    GetGlyphOutlineW(
         dc,
         c,
         GGO_GRAY8_BITMAP,
@@ -62,7 +63,8 @@ unsafe fn rasterize_glyph(dc: HDC, c: u32, identity: &MAT2) -> Glyph {
         0,
         std::ptr::null_mut(),
         identity,
-    );
+    )
+};
     if size == GDI_ERROR {
         return Glyph::default();
     }
@@ -70,15 +72,17 @@ unsafe fn rasterize_glyph(dc: HDC, c: u32, identity: &MAT2) -> Glyph {
     let mut alpha = Vec::new();
     if size > 0 && w > 0 && h > 0 {
         let mut raw = vec![0u8; size as usize];
-        let got = GetGlyphOutlineW(
-            dc,
-            c,
-            GGO_GRAY8_BITMAP,
-            &mut gm,
-            size,
-            raw.as_mut_ptr().cast(),
-            identity,
-        );
+        let got = unsafe {
+            GetGlyphOutlineW(
+                dc,
+                c,
+                GGO_GRAY8_BITMAP,
+                &mut gm,
+                size,
+                raw.as_mut_ptr().cast(),
+                identity,
+            )
+        };
         if got != GDI_ERROR {
             // Rows of one byte a pixel, 0 to 64, each padded to four bytes.
             let pitch = (w as usize).next_multiple_of(4);
